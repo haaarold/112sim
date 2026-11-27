@@ -43,7 +43,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install edge-tts==7.0.2
+      # edge-tts zonder vaste versie: Microsoft wijzigt de dienst geregeld en alleen de nieuwste versie werkt dan.
+      - run: pip install --upgrade edge-tts
       - name: Zinnen opnemen
         env:
           AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
