@@ -307,6 +307,7 @@ function Simulator112() {
     setMicStatus("vragen");
     setMicDetail("");
     let klaar = false;
+    const start = Date.now();
     // Komt er na 8 seconden geen antwoord (geen pop-up), dan zeggen we dat ook.
     const t = setTimeout(() => {
       if (!klaar) { setMicStatus("fout"); setMicDetail(blokkadeUitleg("geen-reactie")); }
@@ -324,7 +325,14 @@ function Simulator112() {
         klaar = true; clearTimeout(t);
         const geweigerd = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
         setMicStatus(geweigerd ? "geweigerd" : "fout");
-        setMicDetail(e && e.name === "NotFoundError" ? `Er is geen microfoon gevonden. Code: ${e.name}` : blokkadeUitleg(e ? e.name : "onbekend"));
+        // Weigert de browser binnen een halve seconde, dan is er geen vraag getoond: de microfoon staat
+        // dan voor alle sites uit in Chrome, of Chrome zelf mag de microfoon niet gebruiken van Android.
+        const zonderVraag = geweigerd && Date.now() - start < 600 && IS_MOBIEL && !IN_APP;
+        setMicDetail(
+          e && e.name === "NotFoundError" ? `Er is geen microfoon gevonden. Code: ${e.name}`
+          : zonderVraag ? `Chrome weigert de microfoon zonder het te vragen. Dan staat hij voor alle sites uit. 1) Chrome: ⋮ > Instellingen > Site-instellingen > Microfoon: zet "Sites kunnen vragen om je microfoon te gebruiken" aan. 2) Android: Instellingen > Apps > Chrome > Rechten > Microfoon: "Toestaan tijdens gebruik van de app". 3) Snelle instellingen (veeg van boven naar beneden): zet "Microfoontoegang" aan. Tik daarna opnieuw op Microfoon toestaan. Code: ${e.name}-direct`
+          : blokkadeUitleg(e ? e.name : "onbekend")
+        );
         return false;
       });
   };
