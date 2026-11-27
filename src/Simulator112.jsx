@@ -1,0 +1,502 @@
+// 112-belsimulator voor reanimatie: één React-component, Tailwind CSS voor de opmaak.
+const { useState, useEffect, useRef } = React;
+
+const ADRES = "Kerkstraat 14 in Utrecht";
+
+// Elke stap: wat de centralist zegt, en de antwoordopties.
+// uitkomst: "goed" = door naar volgende stap, "fout" = centralist corrigeert en je probeert opnieuw,
+// "ophangen" = je verbreekt de verbinding (gesprek eindigt).
+const STAPPEN = [
+  {
+    wie: "112-centralist",
+    tekst: "112, wat is uw noodgeval? Heeft u politie, brandweer of ambulance nodig?",
+    punt: 0,
+    opties: [
+      { tekst: `Ambulance, in de ${ADRES}.`, uitkomst: "goed", reactie: "Ik verbind u door met de meldkamer ambulancezorg. Blijft u aan de lijn." },
+      { tekst: "Er ligt hier een man, hij was net nog aan het lopen en toen viel hij ineens, ik weet niet wat er is…", uitkomst: "fout", reactie: "Ik hoor dat het ernstig is. Zegt u eerst kort: welke hulpdienst heeft u nodig?" },
+      { tekst: "Politie en ambulance, snel!", uitkomst: "fout", reactie: "Voor iemand die onwel is, heeft u de ambulance nodig. Klopt het dat het om een ambulance gaat?" },
+      { tekst: "Brandweer, iemand is in elkaar gezakt.", uitkomst: "fout", reactie: "Voor iemand die in elkaar is gezakt, heeft u de ambulance nodig. Wilt u een ambulance?" },
+    ],
+  },
+  {
+    wie: "Meldkamer Ambulancezorg",
+    tekst: "Meldkamer Ambulancezorg. Wat is het adres van het noodgeval?",
+    punt: 1,
+    opties: [
+      { tekst: `${ADRES}. Een man is bewusteloos.`, uitkomst: "goed", reactie: "Kerkstraat 14, Utrecht. Ik heb het adres. Ik stel u nu een paar korte vragen." },
+      { tekst: "Er is een man van een jaar of zestig in elkaar gezakt, hij had net boodschappen gedaan en…", uitkomst: "fout", reactie: "Ik heb eerst het adres nodig, dan kan ik direct een ambulance sturen. Waar bent u precies?" },
+      { tekst: "Ergens in het centrum, ik weet het niet precies.", uitkomst: "fout", reactie: "Kijkt u even om u heen. Ziet u een straatnaambord of een huisnummer?" },
+      { tekst: "Ik hang op, ik moet gaan reanimeren!", uitkomst: "ophangen" },
+    ],
+  },
+  {
+    wie: "Meldkamer Ambulancezorg",
+    tekst: "Reageert de man als u hem aanspreekt en aan zijn schouders schudt? En ademt hij normaal?",
+    punt: 2,
+    opties: [
+      { tekst: "Nee, hij reageert niet en ademt niet normaal. Alleen af en toe een snik.", uitkomst: "goed", reactie: "Dat is geen normale ademhaling. Ik stuur de ambulance met spoed." },
+      { tekst: "Hij ademt een beetje, ik hoor af en toe een zucht.", uitkomst: "fout", reactie: "Af en toe een zucht of snik is géén normale ademhaling. Kijk tien seconden naar zijn borstkas: gaat die rustig en regelmatig op en neer?" },
+      { tekst: "Dat weet ik niet, ik durf hem niet aan te raken.", uitkomst: "fout", reactie: "U doet hem geen pijn. Schud aan zijn schouders en roep luid: ‘Meneer, gaat het?’ Reageert hij?" },
+    ],
+  },
+  {
+    wie: "Meldkamer Ambulancezorg",
+    tekst: "Zet uw telefoon op de luidspreker en leg hem naast u. Begin nu met reanimeren: 30 keer borstcompressies, dan 2 keer beademen. Is er iemand die een AED kan halen?",
+    punt: 3,
+    opties: [
+      { tekst: "Telefoon staat op de luidspreker, ik begin met drukken. Tegen een omstander: ‘U daar, haal de AED!’", uitkomst: "goed", luidspreker: true, reactie: "Goed zo. Druk midden op de borst, vijf à zes centimeter diep, ongeveer twee keer per seconde. Ik tel met u mee." },
+      { tekst: "Ik houd de telefoon tegen mijn oor en druk met één hand.", uitkomst: "fout", reactie: "Zet de telefoon op de luidspreker en leg hem naast u. U heeft beide handen nodig om goed te drukken." },
+      { tekst: "Ik ga eerst zelf de AED zoeken.", uitkomst: "fout", reactie: "Nee, blijf bij hem en begin met drukken. Laat iemand anders de AED halen. Ik alarmeer ook burgerhulpverleners in de buurt." },
+      { tekst: "Ik wacht liever tot de ambulance er is, ik wil niets verkeerd doen.", uitkomst: "fout", reactie: "Niets doen is het enige wat verkeerd kan. Ik help u. Zet de telefoon op de luidspreker en begin met drukken." },
+    ],
+  },
+  {
+    wie: "Meldkamer Ambulancezorg",
+    tekst: "De ambulance is onderweg en burgerhulpverleners met een AED zijn gealarmeerd. Blijf reanimeren. Hang niet op, ik blijf bij u aan de lijn.",
+    punt: 4,
+    opties: [
+      { tekst: "Oké, ik ga door en blijf aan de lijn.", uitkomst: "goed", reactie: "Heel goed. Blijf doorgaan tot de AED er is of de ambulance het overneemt." },
+      { tekst: "Dank u wel, dan hang ik nu op.", uitkomst: "ophangen" },
+      { tekst: "Ik stop even met drukken om te kijken of hij weer ademt.", uitkomst: "fout", reactie: "Niet stoppen om te controleren. Ga door met drukken tot de AED er is of het ambulancepersoneel het overneemt." },
+    ],
+  },
+];
+
+const LEERPUNTEN = [
+  "Direct de juiste hulpdienst (ambulance) gevraagd",
+  "Exacte locatie als eerste doorgegeven",
+  "Bewustzijn en ademhaling helder gemeld",
+  "Telefoon op luidspreker en gestart met borstcompressies",
+  "Niet zelf opgehangen voordat de centralist dat zei",
+];
+
+const SLOT = "De ambulance is gearriveerd, de ambulanceverpleegkundigen nemen het van u over. U heeft het heel goed gedaan. U mag nu ophangen.";
+
+// ---------- Geluid: Web Audio voor tonen, spraaksynthese (nl-NL) voor de centralist ----------
+const DTMF = {
+  "1": [697, 1209], "2": [697, 1336], "3": [697, 1477],
+  "4": [770, 1209], "5": [770, 1336], "6": [770, 1477],
+  "7": [852, 1209], "8": [852, 1336], "9": [852, 1477],
+  "*": [941, 1209], "0": [941, 1336], "#": [941, 1477],
+};
+
+const geluid = {
+  ctx: null,
+  aan: true,
+  stem: null,
+  init() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+    if (!this.stem && window.speechSynthesis) {
+      const kies = () => {
+        const stemmen = window.speechSynthesis.getVoices();
+        this.stem = stemmen.find((v) => v.lang === "nl-NL") || stemmen.find((v) => v.lang && v.lang.startsWith("nl")) || null;
+      };
+      kies();
+      window.speechSynthesis.onvoiceschanged = kies;
+    }
+  },
+  toon(freqs, start, duur, volume = 0.12) {
+    if (!this.aan || !this.ctx) return;
+    const t0 = this.ctx.currentTime + start;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(volume, t0 + 0.01);
+    gain.gain.setValueAtTime(volume, t0 + duur - 0.02);
+    gain.gain.linearRampToValueAtTime(0, t0 + duur);
+    gain.connect(this.ctx.destination);
+    freqs.forEach((f) => {
+      const osc = this.ctx.createOscillator();
+      osc.frequency.value = f;
+      osc.connect(gain);
+      osc.start(t0);
+      osc.stop(t0 + duur);
+    });
+  },
+  toets(k) { this.toon(DTMF[k] || [0], 0, 0.14); },
+  // Europese kiestoon/overgaantoon: 425 Hz, 1 s aan, 4 s uit. Wij spelen één belsignaal.
+  overgaan() { this.toon([425], 0.2, 1.0, 0.1); },
+  // In gesprek / verbinding verbroken: korte 425 Hz-tonen
+  ophangen() { [0, 0.5, 1.0].forEach((s) => this.toon([425], s, 0.25, 0.1)); },
+  fout() { this.toon([480, 620], 0, 0.25, 0.08); },
+  tik(zwaar) { this.toon([zwaar ? 1000 : 800], 0, 0.04, zwaar ? 0.08 : 0.05); },
+  // Spreekt de tekst uit; roept klaar() aan als de zin af is (of na een schatting als er geen stem is).
+  spreek(tekst, klaar) {
+    const schatting = Math.min(6000, 900 + tekst.length * 45);
+    if (!this.aan || !window.speechSynthesis) {
+      const t = setTimeout(klaar, this.aan ? schatting : Math.min(3000, 800 + tekst.length * 20));
+      return () => clearTimeout(t);
+    }
+    let klaarGemeld = false;
+    const eenKeer = () => { if (!klaarGemeld) { klaarGemeld = true; klaar(); } };
+    const u = new SpeechSynthesisUtterance(tekst);
+    u.lang = "nl-NL";
+    if (this.stem) u.voice = this.stem;
+    u.rate = 1.05;
+    u.onend = eenKeer;
+    u.onerror = eenKeer;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+    // Vangnet: sommige browsers sturen geen onend
+    const t = setTimeout(eenKeer, schatting + 4000);
+    return () => { clearTimeout(t); };
+  },
+  stil() { if (window.speechSynthesis) window.speechSynthesis.cancel(); },
+};
+
+function fmt(s) {
+  const m = Math.floor(s / 60);
+  return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function Golf({ actief }) {
+  return (
+    <div className="flex items-end gap-[3px] h-5" aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+        <span
+          key={i}
+          className={`w-[3px] rounded-full bg-sky-300 ${actief ? "golf" : ""}`}
+          style={{ height: actief ? undefined : "4px", animationDelay: `${i * 0.11}s` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Simulator112() {
+  const [fase, setFase] = useState("kiezen"); // kiezen | overgaan | gesprek | einde
+  const [nummer, setNummer] = useState("");
+  const [schud, setSchud] = useState(false);
+  const [sec, setSec] = useState(0);
+  const [stap, setStap] = useState(0);
+  const [log, setLog] = useState([]); // {van:'c'|'u', tekst}
+  const [praat, setPraat] = useState(false);
+  const [wachtOpKeuze, setWachtOpKeuze] = useState(false);
+  const [fouten, setFouten] = useState([false, false, false, false, false]);
+  const [opgehangen, setOpgehangen] = useState(false);
+  const [luidspreker, setLuidspreker] = useState(false);
+  const [alarmTijd, setAlarmTijd] = useState(null);
+  const [magOphangen, setMagOphangen] = useState(false);
+  const [uitgeprobeerd, setUitgeprobeerd] = useState([]);
+  const scrollRef = useRef(null);
+  const [geluidAan, setGeluidAan] = useState(true);
+  const timers = useRef([]);
+  const stoppers = useRef([]);
+
+  const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
+  useEffect(() => () => { timers.current.forEach(clearTimeout); geluid.stil(); }, []);
+
+  useEffect(() => {
+    if (fase !== "gesprek") return;
+    const t = setInterval(() => setSec((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [fase]);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [log, praat, wachtOpKeuze]);
+
+  const wisselGeluid = () => {
+    geluid.init();
+    geluid.aan = !geluid.aan;
+    if (!geluid.aan) geluid.stil();
+    setGeluidAan(geluid.aan);
+  };
+
+  // Metronoom op 110 per minuut zolang je reanimeert (elke 30e tel iets zwaarder).
+  useEffect(() => {
+    if (!(luidspreker && fase === "gesprek") || !geluidAan) return;
+    let tel = 0;
+    const t = setInterval(() => { tel = (tel % 30) + 1; geluid.tik(tel === 30); }, 545);
+    return () => clearInterval(t);
+  }, [luidspreker, fase, geluidAan]);
+
+  const centralistZegt = (tekst, daarna) => {
+    setPraat(true);
+    setWachtOpKeuze(false);
+    setLog((l) => [...l, { van: "c", tekst }]);
+    const stop = geluid.spreek(tekst, () => {
+      setPraat(false);
+      daarna && daarna();
+    });
+    stoppers.current.push(stop);
+  };
+
+  const toets = (k) => {
+    geluid.init();
+    geluid.toets(k);
+    if (nummer.length >= 6) return;
+    setNummer((n) => n + k);
+  };
+
+  const bel = () => {
+    geluid.init();
+    if (nummer !== "112") {
+      geluid.fout();
+      setSchud(true);
+      later(() => setSchud(false), 500);
+      return;
+    }
+    setFase("overgaan");
+    geluid.overgaan();
+    later(() => {
+      setFase("gesprek");
+      centralistZegt(STAPPEN[0].tekst, () => setWachtOpKeuze(true));
+    }, 2600);
+  };
+
+  const kies = (optie, idx) => {
+    const huidige = STAPPEN[stap];
+    setWachtOpKeuze(false);
+    setLog((l) => [...l, { van: "u", tekst: optie.tekst }]);
+
+    if (optie.uitkomst === "ophangen") {
+      later(() => beeindig(true), 700);
+      return;
+    }
+    if (optie.uitkomst === "fout") {
+      setFouten((f) => f.map((v, i) => (i === huidige.punt ? true : v)));
+      setUitgeprobeerd((u) => [...u, idx]);
+      later(() => centralistZegt(optie.reactie, () => setWachtOpKeuze(true)), 500);
+      return;
+    }
+    if (optie.luidspreker) setLuidspreker(true);
+    if (stap === 2) setAlarmTijd(sec);
+    later(() => {
+      centralistZegt(optie.reactie, () => {
+        const volgende = stap + 1;
+        setUitgeprobeerd([]);
+        if (volgende < STAPPEN.length) {
+          setStap(volgende);
+          later(() => centralistZegt(STAPPEN[volgende].tekst, () => setWachtOpKeuze(true)), 700);
+        } else {
+          setStap(volgende);
+          later(() => centralistZegt(SLOT, () => setMagOphangen(true)), 2200);
+        }
+      });
+    }, 500);
+  };
+
+  const stopAlles = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    stoppers.current.forEach((s) => s && s());
+    stoppers.current = [];
+    geluid.stil();
+  };
+
+  const beeindig = (teVroeg) => {
+    stopAlles();
+    geluid.ophangen();
+    setPraat(false);
+    setWachtOpKeuze(false);
+    if (teVroeg) setOpgehangen(true);
+    setFase("einde");
+  };
+
+  const opnieuw = () => {
+    stopAlles();
+    setFase("kiezen"); setNummer(""); setSec(0); setStap(0); setLog([]); setPraat(false);
+    setWachtOpKeuze(false); setFouten([false, false, false, false, false]); setOpgehangen(false);
+    setLuidspreker(false); setAlarmTijd(null); setMagOphangen(false); setUitgeprobeerd([]);
+  };
+
+  // Score per leerpunt: punt behaald als de stap is bereikt en in één keer goed ging.
+  const behaald = LEERPUNTEN.map((_, i) => {
+    if (i === 4) return !opgehangen;
+    const bereikt = stap > i;
+    return bereikt && !fouten[i];
+  });
+  const score = behaald.filter(Boolean).length;
+
+  const centralistNaam = stap === 0 ? "112" : "Meldkamer Ambulancezorg";
+  const reanimeren = luidspreker && fase === "gesprek";
+
+  return (
+    <div className="min-h-full w-full flex items-center justify-center py-6">
+      <div className="relative w-full max-w-[380px] aspect-[9/19] max-h-[820px] min-h-[640px] rounded-[2.8rem] bg-[#0b1220] p-[10px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/10">
+        <div className="relative h-full w-full overflow-hidden rounded-[2.2rem] bg-[#0f1b33] text-white flex flex-col">
+          {/* statusbalk */}
+          <div className="flex items-center justify-between px-6 pt-3 pb-1 text-[12px] font-semibold tabular-nums text-white/90">
+            <span>15:32</span>
+            <span className="absolute left-1/2 top-2 -translate-x-1/2 h-6 w-24 rounded-full bg-black" />
+            <span className="flex items-center gap-2">
+              <button
+                onClick={wisselGeluid}
+                aria-label={geluidAan ? "Geluid uitzetten" : "Geluid aanzetten"}
+                title={geluidAan ? "Geluid uitzetten" : "Geluid aanzetten"}
+                className="rounded-full px-1 text-[13px] leading-none text-white/80 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+              >
+                {geluidAan ? "🔊" : "🔇"}
+              </button>
+              <span className="tracking-tighter">▂▄▆█</span>
+              <span>4G</span>
+            </span>
+          </div>
+
+          {fase === "kiezen" && (
+            <div className="flex flex-1 flex-col px-6 pb-6">
+              <div className="mt-3 rounded-2xl bg-white/10 p-3 text-[13px] leading-snug backdrop-blur">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-red-300">Wat je ziet</div>
+                Op de stoep voor {ADRES.replace(" in ", ", ")} zakt een man in elkaar. Hij reageert niet en ademt niet normaal. Bel 112.
+              </div>
+              <div className={`mt-6 flex h-14 items-center justify-center text-4xl font-light tracking-[0.2em] tabular-nums ${schud ? "schud text-red-300" : ""}`}>
+                {nummer || <span className="text-white/25 text-xl tracking-normal">Voer nummer in</span>}
+              </div>
+              <div className="mt-auto grid grid-cols-3 gap-x-6 gap-y-4 px-2">
+                {["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"].map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => toets(k)}
+                    className="mx-auto flex h-[68px] w-[68px] items-center justify-center rounded-full bg-white/10 text-3xl font-light transition active:bg-white/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                  >
+                    {k}
+                  </button>
+                ))}
+                <span />
+                <button
+                  onClick={bel}
+                  aria-label="Bellen"
+                  className="mx-auto mt-2 flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[#1fb75a] transition active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <svg viewBox="0 0 24 24" className="h-8 w-8 fill-white"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"/></svg>
+                </button>
+                <button
+                  onClick={() => setNummer((n) => n.slice(0, -1))}
+                  aria-label="Wissen"
+                  className="mx-auto mt-2 flex h-[68px] w-[68px] items-center justify-center text-white/60 active:text-white"
+                >
+                  ⌫
+                </button>
+              </div>
+            </div>
+          )}
+
+          {fase === "overgaan" && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4">
+              <div className="relative flex h-28 w-28 items-center justify-center">
+                <span className="absolute inset-0 rounded-full bg-[#1fb75a]/30 pulsring" />
+                <span className="relative flex h-24 w-24 items-center justify-center rounded-full bg-white/10 text-3xl font-semibold">112</span>
+              </div>
+              <div className="text-2xl font-semibold">Alarmnummer</div>
+              <div className="text-white/60">Kiest…</div>
+            </div>
+          )}
+
+          {fase === "gesprek" && (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex items-center gap-3 border-b border-white/10 px-5 pb-3 pt-2">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-600 text-sm font-bold">112</div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[15px] font-semibold">{centralistNaam}</div>
+                  <div className="flex items-center gap-2 text-[13px] tabular-nums text-white/60">
+                    {fmt(sec)}
+                    {luidspreker && <span className="rounded bg-sky-500/25 px-1.5 text-[11px] text-sky-200">luidspreker</span>}
+                  </div>
+                </div>
+                <Golf actief={praat} />
+              </div>
+
+              {reanimeren && (
+                <div className="flex items-center gap-3 bg-red-600/15 px-5 py-2 text-[12px] text-red-100">
+                  <span className="hartslag inline-block h-3 w-3 rounded-full bg-red-500" />
+                  <span>Je reanimeert: 30 compressies, 2 beademingen, 100–120 per minuut</span>
+                </div>
+              )}
+
+              <div ref={scrollRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
+                {log.map((m, i) => (
+                  <div key={i} className={`flex ${m.van === "u" ? "justify-end" : "justify-start"}`}>
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug ${
+                        m.van === "u" ? "rounded-br-md bg-[#1fb75a]/90 text-white" : "rounded-bl-md bg-white text-[#0f1b33]"
+                      }`}
+                    >
+                      {m.tekst}
+                    </div>
+                  </div>
+                ))}
+                {praat && (
+                  <div className="flex justify-start">
+                    <div className="flex items-center gap-2 rounded-2xl rounded-bl-md bg-white/15 px-3 py-2 text-[12px] text-white/70">
+                      <Golf actief /> centralist spreekt
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-white/10 bg-[#0b1427] px-3 pb-4 pt-3">
+                {wachtOpKeuze && stap < STAPPEN.length ? (
+                  <div className="space-y-2">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-white/50">Wat zeg je?</div>
+                    {STAPPEN[stap].opties.map((o, i) => (
+                      <button
+                        key={i}
+                        disabled={uitgeprobeerd.includes(i)}
+                        onClick={() => kies(o, i)}
+                        className="block w-full rounded-xl bg-white/10 px-3 py-2 text-left text-[13px] leading-snug transition hover:bg-white/20 disabled:opacity-30 disabled:line-through focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                      >
+                        {o.tekst}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-2 py-1">
+                    {magOphangen && <div className="text-[12px] text-[#5fe08f]">De centralist geeft toestemming om op te hangen</div>}
+                    <button
+                      onClick={() => beeindig(!magOphangen)}
+                      aria-label="Ophangen"
+                      className={`flex h-14 w-14 items-center justify-center rounded-full bg-red-600 transition active:scale-95 ${magOphangen ? "pulsring-rood" : ""}`}
+                    >
+                      <svg viewBox="0 0 24 24" className="h-7 w-7 rotate-[135deg] fill-white"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"/></svg>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {fase === "einde" && (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-6 pt-4">
+              <div className="text-center text-[13px] text-white/60">Gesprek beëindigd · {fmt(sec)}</div>
+              {opgehangen && (
+                <div className="mt-3 rounded-xl bg-red-600/20 p-3 text-[13px] leading-snug text-red-100">
+                  Je hebt zelf opgehangen. Blijf altijd aan de lijn tot de centralist zegt dat je mag ophangen: de centralist helpt je bij het reanimeren en alarmeert extra hulp.
+                </div>
+              )}
+              <div className="mt-4 flex items-end justify-between">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-white/50">Score</div>
+                  <div className="text-5xl font-semibold tabular-nums">{score}<span className="text-2xl text-white/40">/5</span></div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-white/50">Ambulance met spoed</div>
+                  <div className="text-2xl font-semibold tabular-nums">{alarmTijd !== null ? fmt(alarmTijd) : "niet gealarmeerd"}</div>
+                </div>
+              </div>
+              <ul className="mt-5 space-y-2">
+                {LEERPUNTEN.map((p, i) => (
+                  <li key={i} className="flex gap-3 rounded-xl bg-white/5 p-3 text-[13px] leading-snug">
+                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${behaald[i] ? "bg-[#1fb75a]" : "bg-red-600"}`}>
+                      {behaald[i] ? "✓" : "✕"}
+                    </span>
+                    {p}
+                  </li>
+                ))}
+              </ul>
+              <button
+                onClick={opnieuw}
+                className="mt-6 w-full rounded-full bg-white py-3 text-[15px] font-semibold text-[#0f1b33] transition active:scale-[0.98]"
+              >
+                Opnieuw oefenen
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

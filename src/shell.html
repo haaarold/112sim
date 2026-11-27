@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>112-belsimulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<style>
+  :root { --bg: #0a1426; color-scheme: dark; }
+  html, body { height: 100%; }
+  body { background: radial-gradient(circle at 50% 30%, #16294d 0%, var(--bg) 70%); color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  #root { min-height: 100%; }
+  @keyframes golf { 0%,100% { height: 4px } 50% { height: 18px } }
+  .golf { animation: golf .9s ease-in-out infinite; }
+  @keyframes schud { 0%,100% { transform: translateX(0) } 25% { transform: translateX(-8px) } 75% { transform: translateX(8px) } }
+  .schud { animation: schud .25s linear 2; }
+  @keyframes pulsring { 0% { transform: scale(.8); opacity: .9 } 100% { transform: scale(1.5); opacity: 0 } }
+  .pulsring { animation: pulsring 1.4s ease-out infinite; }
+  @keyframes rood { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,.7) } 50% { box-shadow: 0 0 0 12px rgba(220,38,38,0) } }
+  .pulsring-rood { animation: rood 1.2s ease-out infinite; }
+  @keyframes hart { 0%,100% { transform: scale(1) } 30% { transform: scale(1.5) } }
+  .hartslag { animation: hart .545s ease-in-out infinite; } /* 110 per minuut */
+  @media (prefers-reduced-motion: reduce) { .golf,.schud,.pulsring,.pulsring-rood,.hartslag { animation: none !important; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+/*__APP__*/
+ReactDOM.createRoot(document.getElementById("root")).render(<Simulator112 />);
+</script>
+</body>
+</html>
