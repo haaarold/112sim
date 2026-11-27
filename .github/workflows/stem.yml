@@ -45,6 +45,14 @@ jobs:
           python-version: "3.12"
       # edge-tts zonder vaste versie: Microsoft wijzigt de dienst geregeld en alleen de nieuwste versie werkt dan.
       - run: pip install --upgrade edge-tts
+      - name: Controle edge-stemmen
+        continue-on-error: true
+        run: |
+          edge-tts --version || true
+          edge-tts --list-voices | grep -i "nl-" || true
+          for v in nl-NL-MaartenNeural nl-NL-FennaNeural nl-NL-ColetteNeural; do
+            edge-tts --voice "$v" --text "Meldkamer Ambulancezorg." --write-media "/tmp/$v.mp3" && ls -la "/tmp/$v.mp3" || echo "MISLUKT $v"
+          done
       - name: Zinnen opnemen
         env:
           AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
