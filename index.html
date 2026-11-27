@@ -169,6 +169,9 @@ function herken(stapIndex, zinnen) {
 
 const IS_MOBIEL = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+// In-app browsers (Android WebView, bijv. als je een link opent vanuit een app) geven geen toegang tot de microfoon.
+const IN_APP = typeof navigator !== "undefined" && /; wv\)|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent);
+
 const SpraakHerkenning = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
 const SLOT = "De ambulance is gearriveerd, de ambulanceverpleegkundigen nemen het van u over. U heeft het heel goed gedaan. U mag nu ophangen.";
@@ -278,6 +281,35 @@ const geluid = {
   },
 };
 
+const MIC_TEKST = {
+  onbekend: "Microfoon nog niet getest",
+  vragen: "Toestemming vragen…",
+  toegestaan: "Microfoon toegestaan",
+  geweigerd: "Microfoon geblokkeerd",
+  geen: "Deze browser geeft geen toegang tot de microfoon",
+  fout: "Microfoon werkt niet",
+};
+
+function MicrofoonStatus({ status, detail, onVraag, compact }) {
+  const kleur = status === "toegestaan" ? "text-[#5fe08f]" : status === "onbekend" || status === "vragen" ? "text-white/70" : "text-amber-200";
+  return (
+    <div className={`rounded-xl bg-white/5 px-3 py-2 text-[12px] leading-snug ${compact ? "" : "mt-3"}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className={kleur}>🎙 {MIC_TEKST[status]}</span>
+        {status !== "toegestaan" && status !== "vragen" && (
+          <button
+            onClick={onVraag}
+            className="shrink-0 rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#0f1b33] active:scale-95"
+          >
+            Microfoon toestaan
+          </button>
+        )}
+      </div>
+      {detail && <div className="mt-1 text-white/60">{detail}</div>}
+    </div>
+  );
+}
+
 function fmt(s) {
   const m = Math.floor(s / 60);
   return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -320,6 +352,60 @@ function Simulator112() {
   const [luistert, setLuistert] = useState(false);
   const [tussentekst, setTussentekst] = useState("");
   const [spraakMelding, setSpraakMelding] = useState("");
+  const [micStatus, setMicStatus] = useState("onbekend");
+  const [micDetail, setMicDetail] = useState("");
+
+  // Uitleg bij een geblokkeerde microfoon, met de exacte foutcode zodat je die kunt doorgeven.
+  const blokkadeUitleg = (code) => {
+    if (IN_APP) return `Je hebt deze pagina in een app geopend. Open hem in Chrome zelf: tik op ⋮ rechtsboven en kies "Openen in Chrome" (of kopieer het adres naar Chrome). Code: ${code}`;
+    if (!window.isSecureContext) return `De pagina draait niet via https, dan blokkeert de browser de microfoon. Code: ${code}`;
+    return `Chrome op Android: tik op het icoon links naast het adres (slotje of schuifjes) > Rechten of Site-instellingen > Microfoon > Toestaan. Staat het daar niet? Ga naar ⋮ > Instellingen > Site-instellingen > Microfoon, zet dat aan en haal deze site uit "Geblokkeerd". Controleer ook in Android-instellingen > Apps > Chrome > Rechten dat Microfoon is toegestaan. Code: ${code}`;
+  };
+
+  const vraagMicrofoon = () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setMicStatus("geen");
+      setMicDetail(blokkadeUitleg(window.isSecureContext ? "geen-getUserMedia" : "geen-https"));
+      return Promise.resolve(false);
+    }
+    setMicStatus("vragen");
+    setMicDetail("");
+    let klaar = false;
+    // Komt er na 8 seconden geen antwoord (geen pop-up), dan zeggen we dat ook.
+    const t = setTimeout(() => {
+      if (!klaar) { setMicStatus("fout"); setMicDetail(blokkadeUitleg("geen-reactie")); }
+    }, 8000);
+    return navigator.mediaDevices.getUserMedia({ audio: true })
+      .then((stroom) => {
+        klaar = true; clearTimeout(t);
+        stroom.getTracks().forEach((tr) => tr.stop());
+        setMicStatus("toegestaan");
+        setMicDetail(SpraakHerkenning ? "" : "De microfoon werkt, maar deze browser heeft geen spraakherkenning. Gebruik Chrome. Code: geen-SpeechRecognition");
+        setSpraakMelding("");
+        return true;
+      })
+      .catch((e) => {
+        klaar = true; clearTimeout(t);
+        const geweigerd = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
+        setMicStatus(geweigerd ? "geweigerd" : "fout");
+        setMicDetail(e && e.name === "NotFoundError" ? `Er is geen microfoon gevonden. Code: ${e.name}` : blokkadeUitleg(e ? e.name : "onbekend"));
+        return false;
+      });
+  };
+
+  // Huidige toestemming uitlezen (als de browser dat ondersteunt).
+  useEffect(() => {
+    if (IN_APP) { setMicStatus("geen"); setMicDetail(blokkadeUitleg("in-app-browser")); return; }
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    navigator.permissions.query({ name: "microphone" }).then((r) => {
+      const zet = () => {
+        if (r.state === "granted") { setMicStatus("toegestaan"); setMicDetail(""); }
+        else if (r.state === "denied") { setMicStatus("geweigerd"); setMicDetail(blokkadeUitleg("denied")); }
+      };
+      zet();
+      r.onchange = zet;
+    }).catch(() => {});
+  }, []);
   const [toonOpties, setToonOpties] = useState(false);
   const herkenner = useRef(null);
   const secRef = useRef(0);
@@ -382,11 +468,7 @@ function Simulator112() {
     }
     setFase("overgaan");
     geluid.overgaan();
-    if (spraak && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ audio: true })
-        .then((stroom) => stroom.getTracks().forEach((t) => t.stop()))
-        .catch(() => setSpraakMelding("Geen toegang tot de microfoon. Tik op het slotje naast het adres, zet Microfoon op Toestaan, of kies je antwoord hieronder."));
-    }
+    if (spraak && micStatus !== "toegestaan") vraagMicrofoon();
     later(() => {
       setFase("gesprek");
       centralistZegt(STAPPEN[0].tekst, () => setWachtOpKeuze(true), STAPPEN[0].wie);
@@ -442,7 +524,8 @@ function Simulator112() {
         "language-not-supported": "Nederlandse spraakherkenning is niet beschikbaar. Kies je antwoord hieronder.",
       };
       if (e.error === "aborted") return;
-      setSpraakMelding(meldingen[e.error] || `De spraakherkenning stopte (${e.error}). Tik opnieuw op de microfoon.`);
+      setSpraakMelding((meldingen[e.error] || "De spraakherkenning stopte. Tik opnieuw op de microfoon.") + ` (code: ${e.error})`);
+      if (e.error === "not-allowed" && doorTik) { setMicStatus("geweigerd"); setMicDetail(blokkadeUitleg("speech-not-allowed")); }
       if (["service-not-allowed", "audio-capture", "language-not-supported"].includes(e.error) || (e.error === "not-allowed" && doorTik)) {
         setToonOpties(true);
       }
@@ -581,6 +664,9 @@ function Simulator112() {
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-red-300">Wat je ziet</div>
                 Op de stoep voor {ADRES.replace(" in ", ", ")} zakt een man in elkaar. Hij reageert niet en ademt niet normaal. Bel 112.
               </div>
+              {SpraakHerkenning || IN_APP ? (
+                <MicrofoonStatus status={micStatus} detail={micDetail} onVraag={vraagMicrofoon} />
+              ) : null}
               <div className={`mt-6 flex h-14 items-center justify-center text-4xl font-light tracking-[0.2em] tabular-nums ${schud ? "schud text-red-300" : ""}`}>
                 {nummer || <span className="text-white/25 text-xl tracking-normal">Voer nummer in</span>}
               </div>
@@ -683,10 +769,17 @@ function Simulator112() {
                       )}
                     </div>
                     {spraakMelding && <div className="px-1 text-[12px] text-amber-200">{spraakMelding}</div>}
+                    {spraak && micStatus !== "toegestaan" && micStatus !== "onbekend" && (
+                      <MicrofoonStatus compact status={micStatus} detail={micDetail} onVraag={vraagMicrofoon} />
+                    )}
                     {spraak && (
                       <div className="flex flex-col items-center gap-2 py-1">
                         <button
-                          onClick={() => (luistert ? stopLuisteren() : luister(true))}
+                          onClick={() => {
+                            if (luistert) return stopLuisteren();
+                            if (micStatus === "toegestaan") return luister(true);
+                            vraagMicrofoon().then((ok) => ok && luister(true));
+                          }}
                           aria-label={luistert ? "Stop met luisteren" : "Spreek je antwoord in"}
                           className={`relative flex h-16 w-16 items-center justify-center rounded-full transition active:scale-95 ${luistert ? "bg-red-600" : "bg-white/15 hover:bg-white/25"}`}
                         >
