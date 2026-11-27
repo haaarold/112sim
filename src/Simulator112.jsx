@@ -8,25 +8,35 @@ const ADRES = "Kerkstraat 14 in Utrecht";
 // "ophangen" = je verbreekt de verbinding (gesprek eindigt).
 const STAPPEN = [
   {
-    wie: "112-centralist",
-    tekst: "112, wat is uw noodgeval? Heeft u politie, brandweer of ambulance nodig?",
+    wie: "112",
+    tekst: "112, wat is de plaats van het noodgeval?",
     punt: 0,
     opties: [
-      { tekst: `Ambulance, in de ${ADRES}.`, uitkomst: "goed", reactie: "Ik verbind u door met de meldkamer ambulancezorg. Blijft u aan de lijn." },
-      { tekst: "Er ligt hier een man, hij was net nog aan het lopen en toen viel hij ineens, ik weet niet wat er is…", uitkomst: "fout", reactie: "Ik hoor dat het ernstig is. Zegt u eerst kort: welke hulpdienst heeft u nodig?" },
+      { tekst: "Utrecht, Kerkstraat 14.", uitkomst: "goed", reactie: "Utrecht, Kerkstraat 14." },
+      { tekst: "Er ligt hier een man, hij was net nog aan het lopen en toen viel hij ineens, ik weet niet wat er is…", uitkomst: "fout", reactie: "Ik hoor dat het ernstig is. Ik heb eerst de plaats nodig. In welke plaats en straat bent u?" },
+      { tekst: "Ik heb een ambulance nodig, snel!", uitkomst: "fout", reactie: "Ik verbind u zo door. Eerst: in welke plaats is het noodgeval?" },
+      { tekst: "Ergens in het centrum, ik weet het niet precies.", uitkomst: "fout", reactie: "Kijkt u even om u heen. Ziet u een plaatsnaam, een straatnaambord of een huisnummer?" },
+    ],
+  },
+  {
+    wie: "112",
+    tekst: "Welke hulpdienst heeft u nodig: politie, brandweer of ambulance?",
+    punt: 1,
+    opties: [
+      { tekst: "Ambulance.", uitkomst: "goed", reactie: "Ik verbind u door met de meldkamer ambulancezorg. Blijft u aan de lijn." },
       { tekst: "Politie en ambulance, snel!", uitkomst: "fout", reactie: "Voor iemand die onwel is, heeft u de ambulance nodig. Klopt het dat het om een ambulance gaat?" },
       { tekst: "Brandweer, iemand is in elkaar gezakt.", uitkomst: "fout", reactie: "Voor iemand die in elkaar is gezakt, heeft u de ambulance nodig. Wilt u een ambulance?" },
+      { tekst: "Ik hang op, ik moet gaan reanimeren!", uitkomst: "ophangen" },
     ],
   },
   {
     wie: "Meldkamer Ambulancezorg",
-    tekst: "Meldkamer Ambulancezorg. Wat is het adres van het noodgeval?",
-    punt: 1,
+    tekst: "Meldkamer Ambulancezorg. Wat is het exacte adres van het noodgeval?",
+    punt: 0,
     opties: [
       { tekst: `${ADRES}. Een man is bewusteloos.`, uitkomst: "goed", reactie: "Kerkstraat 14, Utrecht. Ik heb het adres. Ik stel u nu een paar korte vragen." },
+      { tekst: "Dat heb ik net al gezegd!", uitkomst: "fout", reactie: "Ik controleer het adres zelf, zodat de ambulance meteen naar de goede plek rijdt. Wat is het adres?" },
       { tekst: "Er is een man van een jaar of zestig in elkaar gezakt, hij had net boodschappen gedaan en…", uitkomst: "fout", reactie: "Ik heb eerst het adres nodig, dan kan ik direct een ambulance sturen. Waar bent u precies?" },
-      { tekst: "Ergens in het centrum, ik weet het niet precies.", uitkomst: "fout", reactie: "Kijkt u even om u heen. Ziet u een straatnaambord of een huisnummer?" },
-      { tekst: "Ik hang op, ik moet gaan reanimeren!", uitkomst: "ophangen" },
     ],
   },
   {
@@ -63,8 +73,8 @@ const STAPPEN = [
 ];
 
 const LEERPUNTEN = [
+  "Locatie als eerste doorgegeven (aan 112 en aan de MKA)",
   "Direct de juiste hulpdienst (ambulance) gevraagd",
-  "Exacte locatie als eerste doorgegeven",
   "Bewustzijn en ademhaling helder gemeld",
   "Telefoon op luidspreker en gestart met borstcompressies",
   "Niet zelf opgehangen voordat de centralist dat zei",
@@ -294,7 +304,7 @@ function Simulator112() {
       return;
     }
     if (optie.luidspreker) setLuidspreker(true);
-    if (stap === 2) setAlarmTijd(sec);
+    if (STAPPEN[stap].tekst.startsWith("Reageert")) setAlarmTijd(sec);
     later(() => {
       centralistZegt(optie.reactie, () => {
         const volgende = stap + 1;
@@ -334,15 +344,15 @@ function Simulator112() {
     setLuidspreker(false); setAlarmTijd(null); setMagOphangen(false); setUitgeprobeerd([]);
   };
 
-  // Score per leerpunt: punt behaald als de stap is bereikt en in één keer goed ging.
-  const behaald = LEERPUNTEN.map((_, i) => {
-    if (i === 4) return !opgehangen;
-    const bereikt = stap > i;
-    return bereikt && !fouten[i];
+  // Score per leerpunt: behaald als alle stappen van dat punt zijn doorlopen en in één keer goed gingen.
+  const behaald = LEERPUNTEN.map((_, p) => {
+    if (p === 4) return !opgehangen;
+    const bereikt = STAPPEN.every((st, i) => st.punt !== p || stap > i);
+    return bereikt && !fouten[p];
   });
   const score = behaald.filter(Boolean).length;
 
-  const centralistNaam = stap === 0 ? "112" : "Meldkamer Ambulancezorg";
+  const centralistNaam = (STAPPEN[stap] || STAPPEN[STAPPEN.length - 1]).wie;
   const reanimeren = luidspreker && fase === "gesprek";
 
   return (

@@ -1,9 +1,9 @@
 # 112-belsimulator voor reanimatie
 
-Oefen het bellen van 112 bij een reanimatie. Je toetst zelf 1-1-2 in, voert het gesprek met de centralist van de Meldkamer Ambulancezorg en krijgt aan het eind een score op vijf leerpunten:
+Oefen het bellen van 112 bij een reanimatie. Je toetst zelf 1-1-2 in, geeft de 112-centralist eerst de plaats van het noodgeval en daarna de hulpdienst, wordt doorverbonden met de Meldkamer Ambulancezorg (die het adres nog eens controleert) en krijgt aan het eind een score op vijf leerpunten:
 
-1. Direct de juiste hulpdienst (ambulance) gevraagd
-2. Exacte locatie als eerste doorgegeven
+1. Locatie als eerste doorgegeven (aan 112 en aan de MKA)
+2. Direct de juiste hulpdienst (ambulance) gevraagd
 3. Bewustzijn en ademhaling helder gemeld
 4. Telefoon op luidspreker en gestart met borstcompressies
 5. Niet zelf opgehangen voordat de centralist dat zei
