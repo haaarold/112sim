@@ -90,10 +90,16 @@ const geluid = {
       if (AC) this.ctx = new AC();
     }
     if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+    this.voorladen();
     if (!this.stem && window.speechSynthesis) {
       const kies = () => {
-        const stemmen = window.speechSynthesis.getVoices();
-        this.stem = stemmen.find((v) => v.lang === "nl-NL") || stemmen.find((v) => v.lang && v.lang.startsWith("nl")) || null;
+        // Neurale/online stemmen klinken het natuurlijkst (bijv. Microsoft Fenna Online (Natural), Google Nederlands).
+        const nl = window.speechSynthesis.getVoices().filter((v) => v.lang && v.lang.replace("_", "-").startsWith("nl"));
+        const punten = (v) =>
+          (/natural|neural|online|premium|enhanced/i.test(v.name) ? 4 : 0) +
+          (/google/i.test(v.name) ? 2 : 0) +
+          (v.lang.replace("_", "-") === "nl-NL" ? 1 : 0);
+        this.stem = nl.sort((a, b) => punten(b) - punten(a))[0] || null;
       };
       kies();
       window.speechSynthesis.onvoiceschanged = kies;
@@ -123,8 +129,29 @@ const geluid = {
   ophangen() { [0, 0.5, 1.0].forEach((s) => this.toon([425], s, 0.25, 0.1)); },
   fout() { this.toon([480, 620], 0, 0.25, 0.08); },
   tik(zwaar) { this.toon([zwaar ? 1000 : 800], 0, 0.04, zwaar ? 0.08 : 0.05); },
-  // Spreekt de tekst uit; roept klaar() aan als de zin af is (of na een schatting als er geen stem is).
+  audio: null,
+  // Laadt de vooraf opgenomen zinnen alvast, zodat ze direct afspelen.
+  voorladen() {
+    if (this.voorgeladen || typeof STEM === "undefined") return;
+    this.voorgeladen = Object.values(STEM).map((src) => { const a = new Audio(src); a.preload = "auto"; return a; });
+  },
+  // Spreekt de tekst uit; roept klaar() aan als de zin af is.
+  // Eerst de opgenomen stem (audio/*.mp3), anders de beste Nederlandse browserstem, anders alleen een pauze.
   spreek(tekst, klaar) {
+    const opname = typeof STEM !== "undefined" && STEM[tekst];
+    if (this.aan && opname) {
+      let klaarGemeld = false;
+      const eenKeer = () => { if (!klaarGemeld) { klaarGemeld = true; klaar(); } };
+      const a = new Audio(opname);
+      this.audio = a;
+      a.onended = eenKeer;
+      a.onerror = () => { if (!klaarGemeld) { klaarGemeld = true; this.spreekBrowser(tekst, klaar); } };
+      a.play().catch(() => a.onerror());
+      return () => { klaarGemeld = true; a.pause(); };
+    }
+    return this.spreekBrowser(tekst, klaar);
+  },
+  spreekBrowser(tekst, klaar) {
     const schatting = Math.min(6000, 900 + tekst.length * 45);
     if (!this.aan || !window.speechSynthesis) {
       const t = setTimeout(klaar, this.aan ? schatting : Math.min(3000, 800 + tekst.length * 20));
@@ -144,7 +171,10 @@ const geluid = {
     const t = setTimeout(eenKeer, schatting + 4000);
     return () => { clearTimeout(t); };
   },
-  stil() { if (window.speechSynthesis) window.speechSynthesis.cancel(); },
+  stil() {
+    if (this.audio) this.audio.pause();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  },
 };
 
 function fmt(s) {
