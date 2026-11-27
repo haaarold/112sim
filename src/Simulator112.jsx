@@ -80,6 +80,31 @@ const LEERPUNTEN = [
   "Niet zelf opgehangen voordat de centralist dat zei",
 ];
 
+// Spraakherkenning: per stap de patronen die een gesproken antwoord koppelen aan een antwoordoptie.
+// Volgorde telt: het eerste patroon dat past, wint. [index van de optie, patroon]
+const HERKENNING = [
+  [[0, /kerkstraat|utrecht/], [2, /ambulance|ziekenwagen|ambu/], [3, /centrum|weet (het |ik )?niet|geen idee/], [1, /.{25,}/]],
+  [[3, /hang.*op|ophang/], [1, /politie/], [2, /brandweer/], [0, /ambulance|ziekenwagen|ambu/]],
+  [[0, /kerkstraat|veertien|\b14\b/], [1, /gezegd|verteld|al door/], [2, /.{15,}/]],
+  [[2, /weet (ik |het )?niet|durf|geen idee/], [0, /niet normaal|geen (normale )?adem|ademt niet|adem\w* niet|snik|snak|gasp|reageert niet|niet bij bewustzijn|bewusteloos/], [1, /adem|zucht|beetje/]],
+  [[3, /wacht|niets verkeerd|durf/], [2, /(zelf|ik ga|ik haal|ik zoek).*(aed|a\.?e\.?d|defibrillator)/], [0, /luidspreker|speaker/], [1, /druk|reanim|compressie|oor/]],
+  [[1, /hang.*op|ophang|doei/], [2, /stop|even kijken|controleer|kijk\w* of/], [0, /door|blijf|lijn|oké|okay|\bok\b|\bja\b|goed|prima/]],
+];
+
+const HERHAAL = "Ik verstond u niet goed. Kunt u dat herhalen?";
+
+function herken(stapIndex, zinnen) {
+  for (const zin of zinnen) {
+    const t = zin.toLowerCase();
+    for (const [optie, patroon] of HERKENNING[stapIndex] || []) {
+      if (patroon.test(t)) return optie;
+    }
+  }
+  return -1;
+}
+
+const SpraakHerkenning = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+
 const SLOT = "De ambulance is gearriveerd, de ambulanceverpleegkundigen nemen het van u over. U heeft het heel goed gedaan. U mag nu ophangen.";
 
 // ---------- Geluid: Web Audio voor tonen, spraaksynthese (nl-NL) voor de centralist ----------
@@ -225,6 +250,14 @@ function Simulator112() {
   const [geluidAan, setGeluidAan] = useState(true);
   const timers = useRef([]);
   const stoppers = useRef([]);
+  const [spraak, setSpraak] = useState(!!SpraakHerkenning);
+  const [luistert, setLuistert] = useState(false);
+  const [tussentekst, setTussentekst] = useState("");
+  const [spraakMelding, setSpraakMelding] = useState("");
+  const [toonOpties, setToonOpties] = useState(false);
+  const herkenner = useRef(null);
+  const secRef = useRef(0);
+  secRef.current = sec;
 
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   useEffect(() => () => { timers.current.forEach(clearTimeout); geluid.stil(); }, []);
@@ -288,10 +321,68 @@ function Simulator112() {
     }, 2600);
   };
 
-  const kies = (optie, idx) => {
-    const huidige = STAPPEN[stap];
+  const stopLuisteren = () => {
+    if (herkenner.current) {
+      herkenner.current.onend = null;
+      herkenner.current.onresult = null;
+      herkenner.current.onerror = null;
+      try { herkenner.current.abort(); } catch (e) {}
+      herkenner.current = null;
+    }
+    setLuistert(false);
+    setTussentekst("");
+  };
+
+  const luister = () => {
+    if (!SpraakHerkenning || herkenner.current) return;
+    const rec = new SpraakHerkenning();
+    rec.lang = "nl-NL";
+    rec.interimResults = true;
+    rec.maxAlternatives = 3;
+    rec.continuous = false;
+    herkenner.current = rec;
+    rec.onresult = (e) => {
+      const r = e.results[e.results.length - 1];
+      setTussentekst(r[0].transcript);
+      if (!r.isFinal) return;
+      const zinnen = Array.from(r).map((a) => a.transcript);
+      stopLuisteren();
+      verwerkSpraak(zinnen);
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+        setSpraak(false);
+        setSpraakMelding("De microfoon is niet beschikbaar. Kies je antwoord hieronder.");
+      }
+    };
+    rec.onend = () => { herkenner.current = null; setLuistert(false); };
+    try { rec.start(); setLuistert(true); setSpraakMelding(""); } catch (e) { herkenner.current = null; }
+  };
+
+  const verwerkSpraak = (zinnen) => {
+    const gezegd = zinnen[0].trim();
+    const idx = herken(stap, zinnen);
+    if (idx >= 0) {
+      kies(STAPPEN[stap].opties[idx], idx, gezegd.charAt(0).toUpperCase() + gezegd.slice(1));
+      return;
+    }
     setWachtOpKeuze(false);
-    setLog((l) => [...l, { van: "u", tekst: optie.tekst }]);
+    setLog((l) => [...l, { van: "u", tekst: gezegd }]);
+    later(() => centralistZegt(HERHAAL, () => setWachtOpKeuze(true)), 400);
+  };
+
+  // In spraakmodus luistert de telefoon vanzelf zodra de centralist klaar is met praten.
+  useEffect(() => {
+    if (spraak && wachtOpKeuze && fase === "gesprek" && stap < STAPPEN.length) luister();
+    else stopLuisteren();
+  }, [spraak, wachtOpKeuze, fase, stap]);
+
+  const kies = (optie, idx, gezegd) => {
+    const huidige = STAPPEN[stap];
+    stopLuisteren();
+    setWachtOpKeuze(false);
+    setToonOpties(false);
+    setLog((l) => [...l, { van: "u", tekst: gezegd || optie.tekst }]);
 
     if (optie.uitkomst === "ophangen") {
       later(() => beeindig(true), 700);
@@ -304,7 +395,7 @@ function Simulator112() {
       return;
     }
     if (optie.luidspreker) setLuidspreker(true);
-    if (STAPPEN[stap].tekst.startsWith("Reageert")) setAlarmTijd(sec);
+    if (STAPPEN[stap].tekst.startsWith("Reageert")) setAlarmTijd(secRef.current);
     later(() => {
       centralistZegt(optie.reactie, () => {
         const volgende = stap + 1;
@@ -330,6 +421,7 @@ function Simulator112() {
 
   const beeindig = (teVroeg) => {
     stopAlles();
+    stopLuisteren();
     geluid.ophangen();
     setPraat(false);
     setWachtOpKeuze(false);
@@ -339,6 +431,7 @@ function Simulator112() {
 
   const opnieuw = () => {
     stopAlles();
+    stopLuisteren();
     setFase("kiezen"); setNummer(""); setSec(0); setStap(0); setLog([]); setPraat(false);
     setWachtOpKeuze(false); setFouten([false, false, false, false, false]); setOpgehangen(false);
     setLuidspreker(false); setAlarmTijd(null); setMagOphangen(false); setUitgeprobeerd([]);
@@ -471,8 +564,39 @@ function Simulator112() {
               <div className="border-t border-white/10 bg-[#0b1427] px-3 pb-4 pt-3">
                 {wachtOpKeuze && stap < STAPPEN.length ? (
                   <div className="space-y-2">
-                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-white/50">Wat zeg je?</div>
-                    {STAPPEN[stap].opties.map((o, i) => (
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-white/50">Wat zeg je?</span>
+                      {SpraakHerkenning && (
+                        <button
+                          onClick={() => { setSpraak((v) => !v); setToonOpties(false); }}
+                          className="text-[11px] font-semibold text-sky-300 hover:text-sky-200"
+                        >
+                          {spraak ? "Liever klikken" : "Liever spreken"}
+                        </button>
+                      )}
+                    </div>
+                    {spraakMelding && <div className="px-1 text-[12px] text-amber-200">{spraakMelding}</div>}
+                    {spraak && (
+                      <div className="flex flex-col items-center gap-2 py-1">
+                        <button
+                          onClick={() => (luistert ? stopLuisteren() : luister())}
+                          aria-label={luistert ? "Stop met luisteren" : "Spreek je antwoord in"}
+                          className={`relative flex h-16 w-16 items-center justify-center rounded-full transition active:scale-95 ${luistert ? "bg-red-600" : "bg-white/15 hover:bg-white/25"}`}
+                        >
+                          {luistert && <span className="absolute inset-0 rounded-full bg-red-600/40 pulsring" />}
+                          <svg viewBox="0 0 24 24" className="relative h-7 w-7 fill-white"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1A7 7 0 0 0 19 12h-2z"/></svg>
+                        </button>
+                        <div className="min-h-[2.5em] px-2 text-center text-[13px] leading-snug text-white/80">
+                          {luistert ? (tussentekst ? `“${tussentekst}”` : "Ik luister… zeg het hardop.") : "Tik op de microfoon en spreek je antwoord in."}
+                        </div>
+                        {!toonOpties && (
+                          <button onClick={() => setToonOpties(true)} className="text-[12px] text-white/50 underline hover:text-white/80">
+                            Toon antwoordopties
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {(!spraak || toonOpties) && STAPPEN[stap].opties.map((o, i) => (
                       <button
                         key={i}
                         disabled={uitgeprobeerd.includes(i)}

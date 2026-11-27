@@ -8,6 +8,12 @@ Oefen het bellen van 112 bij een reanimatie. Je toetst zelf 1-1-2 in, geeft de 1
 4. Telefoon op luidspreker en gestart met borstcompressies
 5. Niet zelf opgehangen voordat de centralist dat zei
 
+## Spreken
+
+In Chrome, Edge en Safari kan de cursist zijn antwoorden hardop inspreken. Zodra de centralist klaar is met praten, luistert de telefoon (spraakherkenning van de browser, `nl-NL`). Het antwoord wordt herkend aan kernwoorden (bijvoorbeeld "Kerkstraat", "ambulance", "ademt niet normaal", "luidspreker") en gekoppeld aan het best passende antwoord. Verstaat de app het niet, dan vraagt de centralist om het te herhalen. Met "Liever klikken" of "Toon antwoordopties" kies je alsnog een antwoord. Werkt de microfoon niet, dan schakelt de app vanzelf over op klikken.
+
+De browser vraagt de eerste keer toestemming voor de microfoon. Chrome stuurt de spraak voor herkenning naar Google.
+
 ## Geluid
 
 - Toetstonen (DTMF) bij het intoetsen, een overgaantoon en een ophangtoon (Web Audio).
