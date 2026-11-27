@@ -17,7 +17,7 @@ De browser vraagt de eerste keer toestemming voor de microfoon. Chrome stuurt de
 ## Geluid
 
 - Toetstonen (DTMF) bij het intoetsen, een overgaantoon en een ophangtoon (Web Audio).
-- De centralist spreekt met vooraf opgenomen zinnen (`audio/`), gemaakt met de Nederlandse neurale Piper-stem *ronnie* (CC0). Ontbreekt een opname, dan valt de app terug op de natuurlijkste Nederlandse browserstem.
+- De centralist spreekt met vooraf opgenomen zinnen (`audio/`), opgenomen met een Nederlandse neurale stem (standaard Microsoft Maarten, zie hieronder). Ontbreekt een opname, dan valt de app terug op de natuurlijkste Nederlandse browserstem.
 - Tijdens het reanimeren tikt een metronoom op 110 per minuut.
 - Met de luidsprekerknop rechtsboven in de telefoon zet je het geluid uit of aan.
 
@@ -33,13 +33,26 @@ De app staat in één React-component: `src/Simulator112.jsx`. Na een wijziging 
 python3 build.py
 ```
 
-### Zinnen opnieuw opnemen
+### Stem van de centralist
 
-Pas je een zin van de centralist aan, neem de stem dan opnieuw op (vereist `piper-tts` en `ffmpeg`):
+De zinnen worden opgenomen door de workflow **Stem opnemen** (`.github/workflows/stem.yml`). Die draait vanzelf als je een zin in `src/Simulator112.jsx` wijzigt, en neemt alles op met de Microsoft-stem `nl-NL-MaartenNeural`. Daarna commit hij de mp3's en wordt GitHub Pages bijgewerkt.
+
+Een andere stem kiezen: ga naar **Actions > Stem opnemen > Run workflow** en vul motor en stem in.
+
+| Motor | Sleutel nodig | Voorbeeldstemmen |
+|---|---|---|
+| `edge` | nee | `nl-NL-MaartenNeural` (man), `nl-NL-FennaNeural`, `nl-NL-ColetteNeural` (vrouw) |
+| `azure` | `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` | dezelfde als edge |
+| `google` | `GOOGLE_TTS_API_KEY` | `nl-NL-Chirp3-HD-Charon`, `nl-NL-Wavenet-B` |
+| `elevenlabs` | `ELEVENLABS_API_KEY` | voice-id uit je ElevenLabs-account |
+
+Sleutels zet je als repository secret (Settings > Secrets and variables > Actions).
+
+Zelf lokaal opnemen kan ook:
 
 ```sh
-python3 tools/genereer_stem.py pad/naar/nl_NL-ronnie-medium.onnx
-python3 build.py
+pip install edge-tts
+python3 tools/genereer_stem.py --motor edge --stem nl-NL-FennaNeural
 ```
 
-De stem `nl_NL-ronnie-medium` staat in [de sherpa-onnx TTS-modellen](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). Een andere Nederlandse stem is `nl_NL-pim-medium`.
+Het script bouwt daarna `index.html` opnieuw. Elke opname krijgt een bestandsnaam op basis van de inhoud, zodat browsers nooit een oude stem uit de cache spelen. De offline Piper-stemmen (`--motor piper`) werken ook nog.
