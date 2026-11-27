@@ -11,7 +11,7 @@ Oefen het bellen van 112 bij een reanimatie. Je toetst zelf 1-1-2 in, geeft de 1
 ## Geluid
 
 - Toetstonen (DTMF) bij het intoetsen, een overgaantoon en een ophangtoon (Web Audio).
-- De centralist spreekt met vooraf opgenomen zinnen (`audio/`), gemaakt met de Nederlandse neurale Piper-stem *pim* (CC0). Ontbreekt een opname, dan valt de app terug op de natuurlijkste Nederlandse browserstem.
+- De centralist spreekt met vooraf opgenomen zinnen (`audio/`), gemaakt met de Nederlandse neurale Piper-stem *ronnie* (CC0). Ontbreekt een opname, dan valt de app terug op de natuurlijkste Nederlandse browserstem.
 - Tijdens het reanimeren tikt een metronoom op 110 per minuut.
 - Met de luidsprekerknop rechtsboven in de telefoon zet je het geluid uit of aan.
 
@@ -32,8 +32,8 @@ python3 build.py
 Pas je een zin van de centralist aan, neem de stem dan opnieuw op (vereist `piper-tts` en `ffmpeg`):
 
 ```sh
-python3 tools/genereer_stem.py pad/naar/nl_NL-pim-medium.onnx
+python3 tools/genereer_stem.py pad/naar/nl_NL-ronnie-medium.onnx
 python3 build.py
 ```
 
-De stem `nl_NL-pim-medium` staat in [de sherpa-onnx TTS-modellen](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). Een andere Nederlandse stem is `nl_NL-ronnie-medium`.
+De stem `nl_NL-ronnie-medium` staat in [de sherpa-onnx TTS-modellen](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). Een andere Nederlandse stem is `nl_NL-pim-medium`.

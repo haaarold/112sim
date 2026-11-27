@@ -3,8 +3,8 @@
 
 Gebruik:
   pip install piper-tts
-  # stem downloaden (CC0): https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-nl_NL-pim-medium.tar.bz2
-  python3 tools/genereer_stem.py pad/naar/nl_NL-pim-medium.onnx
+  # stem downloaden (CC0): https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-nl_NL-ronnie-medium.tar.bz2
+  python3 tools/genereer_stem.py pad/naar/nl_NL-ronnie-medium.onnx
 
 Schrijft audio/<hash>.mp3 en src/stem.json (tekst -> bestand). Draai daarna build.py.
 Nodig: piper en ffmpeg op het pad.
