@@ -1,7 +1,7 @@
 name: Stem opnemen
 
 # Neemt alle zinnen van de centralist op en commit de mp3's.
-# - Automatisch bij een wijziging in de zinnen (src/Simulator112.jsx), met de Microsoft-stem Maarten.
+# - Automatisch bij een wijziging in de zinnen (src/Simulator112.jsx): 112-centralist Fenna, MKA-centralist Maarten.
 # - Handmatig via Actions > "Stem opnemen" > Run workflow, met een eigen keuze voor motor en stem.
 #   Voor azure/google/elevenlabs: zet de sleutel als repository secret
 #   (AZURE_SPEECH_KEY + AZURE_SPEECH_REGION, GOOGLE_TTS_API_KEY of ELEVENLABS_API_KEY).
@@ -21,8 +21,11 @@ on:
         options: [edge, azure, google, elevenlabs]
         default: edge
       stem:
-        description: "Stem (edge/azure: nl-NL-MaartenNeural, nl-NL-FennaNeural, nl-NL-ColetteNeural)"
+        description: "Stem van de MKA-centralist (edge/azure: nl-NL-MaartenNeural, nl-NL-FennaNeural, nl-NL-ColetteNeural)"
         default: nl-NL-MaartenNeural
+      stem_112:
+        description: Stem van de 112-centralist
+        default: nl-NL-FennaNeural
       snelheid:
         description: Spreektempo, bijv. +0%, +5% of -5%
         default: "+0%"
@@ -63,6 +66,7 @@ jobs:
           python tools/genereer_stem.py \
             --motor "${{ inputs.motor || 'edge' }}" \
             --stem "${{ inputs.stem || 'nl-NL-MaartenNeural' }}" \
+            --stem-112 "${{ inputs.stem_112 || 'nl-NL-FennaNeural' }}" \
             --snelheid "${{ inputs.snelheid || '+0%' }}"
       - name: Opnames committen
         run: |

@@ -12,7 +12,7 @@ Oefen het bellen van 112 bij een reanimatie. Je toetst zelf 1-1-2 in, geeft de 1
 
 In Chrome, Edge en Safari kan de cursist zijn antwoorden hardop inspreken. Zodra de centralist klaar is met praten, luistert de telefoon (spraakherkenning van de browser, `nl-NL`). Het antwoord wordt herkend aan kernwoorden (bijvoorbeeld "Kerkstraat", "ambulance", "ademt niet normaal", "luidspreker") en gekoppeld aan het best passende antwoord. Verstaat de app het niet, dan vraagt de centralist om het te herhalen. Met "Liever klikken" of "Toon antwoordopties" kies je alsnog een antwoord. Werkt de microfoon niet, dan schakelt de app vanzelf over op klikken.
 
-De browser vraagt de eerste keer toestemming voor de microfoon. Chrome stuurt de spraak voor herkenning naar Google.
+De browser vraagt bij het bellen toestemming voor de microfoon. Op een telefoon (Android, iPhone) tik je per antwoord op de microfoon; op een computer luistert de app vanzelf. Lukt het niet, dan toont de app waarom (geen toegang, niets gehoord, geen verbinding) en kun je altijd een antwoord aanklikken. Chrome stuurt de spraak voor herkenning naar Google.
 
 ## Geluid
 
@@ -35,9 +35,9 @@ python3 build.py
 
 ### Stem van de centralist
 
-De zinnen worden opgenomen door de workflow **Stem opnemen** (`.github/workflows/stem.yml`). Die draait vanzelf als je een zin in `src/Simulator112.jsx` wijzigt, en neemt alles op met de Microsoft-stem `nl-NL-MaartenNeural`. Daarna commit hij de mp3's en wordt GitHub Pages bijgewerkt.
+De zinnen worden opgenomen door de workflow **Stem opnemen** (`.github/workflows/stem.yml`). Die draait vanzelf als je een zin in `src/Simulator112.jsx` wijzigt, en neemt alles op met Microsoft-stemmen: de 112-centralist is `nl-NL-FennaNeural`, de centralist van de meldkamer ambulancezorg `nl-NL-MaartenNeural`. Daarna commit hij de mp3's en wordt GitHub Pages bijgewerkt.
 
-Een andere stem kiezen: ga naar **Actions > Stem opnemen > Run workflow** en vul motor en stem in.
+Andere stemmen kiezen: ga naar **Actions > Stem opnemen > Run workflow** en vul de motor en beide stemmen in.
 
 | Motor | Sleutel nodig | Voorbeeldstemmen |
 |---|---|---|

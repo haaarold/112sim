@@ -166,6 +166,8 @@ function herken(stapIndex, zinnen) {
   return -1;
 }
 
+const IS_MOBIEL = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
 const SpraakHerkenning = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
 const SLOT = "De ambulance is gearriveerd, de ambulanceverpleegkundigen nemen het van u over. U heeft het heel goed gedaan. U mag nu ophangen.";
@@ -235,8 +237,8 @@ const geluid = {
   },
   // Spreekt de tekst uit; roept klaar() aan als de zin af is.
   // Eerst de opgenomen stem (audio/*.mp3), anders de beste Nederlandse browserstem, anders alleen een pauze.
-  spreek(tekst, klaar) {
-    const opname = typeof STEM !== "undefined" && STEM[tekst];
+  spreek(tekst, wie, klaar) {
+    const opname = typeof STEM !== "undefined" && ((wie === "112" && STEM["112|" + tekst]) || STEM[tekst]);
     if (this.aan && opname) {
       let klaarGemeld = false;
       const eenKeer = () => { if (!klaarGemeld) { klaarGemeld = true; klaar(); } };
@@ -350,11 +352,12 @@ function Simulator112() {
     return () => clearInterval(t);
   }, [luidspreker, fase, geluidAan]);
 
-  const centralistZegt = (tekst, daarna) => {
+  // wie: "112" of "Meldkamer Ambulancezorg"; beide centralisten hebben een eigen stem.
+  const centralistZegt = (tekst, daarna, wie = "Meldkamer Ambulancezorg") => {
     setPraat(true);
     setWachtOpKeuze(false);
     setLog((l) => [...l, { van: "c", tekst }]);
-    const stop = geluid.spreek(tekst, () => {
+    const stop = geluid.spreek(tekst, wie, () => {
       setPraat(false);
       daarna && daarna();
     });
@@ -378,9 +381,14 @@ function Simulator112() {
     }
     setFase("overgaan");
     geluid.overgaan();
+    if (spraak && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ audio: true })
+        .then((stroom) => stroom.getTracks().forEach((t) => t.stop()))
+        .catch(() => setSpraakMelding("Geen toegang tot de microfoon. Tik op het slotje naast het adres, zet Microfoon op Toestaan, of kies je antwoord hieronder."));
+    }
     later(() => {
       setFase("gesprek");
-      centralistZegt(STAPPEN[0].tekst, () => setWachtOpKeuze(true));
+      centralistZegt(STAPPEN[0].tekst, () => setWachtOpKeuze(true), STAPPEN[0].wie);
     }, 2600);
   };
 
@@ -396,30 +404,63 @@ function Simulator112() {
     setTussentekst("");
   };
 
-  const luister = () => {
-    if (!SpraakHerkenning || herkenner.current) return;
+  // Spraakherkenning. Op telefoons start luisteren pas na een tik (Android en iOS staan geen
+  // automatische start toe); op een computer luistert de app vanzelf na de centralist.
+  const luister = (doorTik) => {
+    if (!SpraakHerkenning) return;
+    if (herkenner.current) stopLuisteren();
     const rec = new SpraakHerkenning();
     rec.lang = "nl-NL";
     rec.interimResults = true;
     rec.maxAlternatives = 3;
     rec.continuous = false;
     herkenner.current = rec;
-    rec.onresult = (e) => {
-      const r = e.results[e.results.length - 1];
-      setTussentekst(r[0].transcript);
-      if (!r.isFinal) return;
-      const zinnen = Array.from(r).map((a) => a.transcript);
+    let laatste = "";
+    let verwerkt = false;
+    const klaar = (zinnen) => {
+      if (verwerkt) return;
+      verwerkt = true;
       stopLuisteren();
       verwerkSpraak(zinnen);
     };
+    rec.onresult = (e) => {
+      const r = e.results[e.results.length - 1];
+      laatste = r[0].transcript;
+      setTussentekst(laatste);
+      if (r.isFinal) klaar(Array.from(r).map((a) => a.transcript));
+    };
     rec.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
-        setSpraak(false);
-        setSpraakMelding("De microfoon is niet beschikbaar. Kies je antwoord hieronder.");
+      const meldingen = {
+        "not-allowed": doorTik
+          ? "Geen toegang tot de microfoon. Tik op het slotje naast het adres, zet Microfoon op Toestaan en probeer het opnieuw."
+          : "Tik op de microfoon om je antwoord in te spreken.",
+        "service-not-allowed": "Spraakherkenning is uitgeschakeld in deze browser. Kies je antwoord hieronder.",
+        "audio-capture": "Er is geen microfoon gevonden. Kies je antwoord hieronder.",
+        "network": "Geen verbinding met de spraakherkenning. Controleer je internet en tik opnieuw op de microfoon.",
+        "no-speech": "Ik hoorde niets. Tik op de microfoon en spreek je antwoord in.",
+        "language-not-supported": "Nederlandse spraakherkenning is niet beschikbaar. Kies je antwoord hieronder.",
+      };
+      if (e.error === "aborted") return;
+      setSpraakMelding(meldingen[e.error] || `De spraakherkenning stopte (${e.error}). Tik opnieuw op de microfoon.`);
+      if (["service-not-allowed", "audio-capture", "language-not-supported"].includes(e.error) || (e.error === "not-allowed" && doorTik)) {
+        setToonOpties(true);
       }
     };
-    rec.onend = () => { herkenner.current = null; setLuistert(false); };
-    try { rec.start(); setLuistert(true); setSpraakMelding(""); } catch (e) { herkenner.current = null; }
+    rec.onend = () => {
+      // Android sluit soms af zonder 'definitief' resultaat: gebruik dan wat er wel verstaan is.
+      if (!verwerkt && laatste) { klaar([laatste]); return; }
+      if (herkenner.current === rec) herkenner.current = null;
+      setLuistert(false);
+    };
+    try {
+      rec.start();
+      setLuistert(true);
+      setSpraakMelding("");
+    } catch (e) {
+      herkenner.current = null;
+      setLuistert(false);
+      setSpraakMelding("Tik op de microfoon om je antwoord in te spreken.");
+    }
   };
 
   const verwerkSpraak = (zinnen) => {
@@ -431,12 +472,12 @@ function Simulator112() {
     }
     setWachtOpKeuze(false);
     setLog((l) => [...l, { van: "u", tekst: gezegd }]);
-    later(() => centralistZegt(HERHAAL, () => setWachtOpKeuze(true)), 400);
+    later(() => centralistZegt(HERHAAL, () => setWachtOpKeuze(true), STAPPEN[stap].wie), 400);
   };
 
   // In spraakmodus luistert de telefoon vanzelf zodra de centralist klaar is met praten.
   useEffect(() => {
-    if (spraak && wachtOpKeuze && fase === "gesprek" && stap < STAPPEN.length) luister();
+    if (spraak && wachtOpKeuze && fase === "gesprek" && stap < STAPPEN.length) { if (!IS_MOBIEL) later(() => luister(false), 250); }
     else stopLuisteren();
   }, [spraak, wachtOpKeuze, fase, stap]);
 
@@ -454,7 +495,7 @@ function Simulator112() {
     if (optie.uitkomst === "fout") {
       setFouten((f) => f.map((v, i) => (i === huidige.punt ? true : v)));
       setUitgeprobeerd((u) => [...u, idx]);
-      later(() => centralistZegt(optie.reactie, () => setWachtOpKeuze(true)), 500);
+      later(() => centralistZegt(optie.reactie, () => setWachtOpKeuze(true), huidige.wie), 500);
       return;
     }
     if (optie.luidspreker) setLuidspreker(true);
@@ -465,12 +506,12 @@ function Simulator112() {
         setUitgeprobeerd([]);
         if (volgende < STAPPEN.length) {
           setStap(volgende);
-          later(() => centralistZegt(STAPPEN[volgende].tekst, () => setWachtOpKeuze(true)), 700);
+          later(() => centralistZegt(STAPPEN[volgende].tekst, () => setWachtOpKeuze(true), STAPPEN[volgende].wie), 700);
         } else {
           setStap(volgende);
           later(() => centralistZegt(SLOT, () => setMagOphangen(true)), 2200);
         }
-      });
+      }, huidige.wie);
     }, 500);
   };
 
@@ -629,20 +670,22 @@ function Simulator112() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-between px-1">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-white/50">Wat zeg je?</span>
-                      {SpraakHerkenning && (
+                        {SpraakHerkenning ? (
                         <button
                           onClick={() => { setSpraak((v) => !v); setToonOpties(false); }}
                           className="text-[11px] font-semibold text-sky-300 hover:text-sky-200"
                         >
                           {spraak ? "Liever klikken" : "Liever spreken"}
                         </button>
+                      ) : (
+                        <span className="text-[11px] text-white/40">Spreken kan in Chrome, Edge of Safari</span>
                       )}
                     </div>
                     {spraakMelding && <div className="px-1 text-[12px] text-amber-200">{spraakMelding}</div>}
                     {spraak && (
                       <div className="flex flex-col items-center gap-2 py-1">
                         <button
-                          onClick={() => (luistert ? stopLuisteren() : luister())}
+                          onClick={() => (luistert ? stopLuisteren() : luister(true))}
                           aria-label={luistert ? "Stop met luisteren" : "Spreek je antwoord in"}
                           className={`relative flex h-16 w-16 items-center justify-center rounded-full transition active:scale-95 ${luistert ? "bg-red-600" : "bg-white/15 hover:bg-white/25"}`}
                         >
@@ -650,7 +693,7 @@ function Simulator112() {
                           <svg viewBox="0 0 24 24" className="relative h-7 w-7 fill-white"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1A7 7 0 0 0 19 12h-2z"/></svg>
                         </button>
                         <div className="min-h-[2.5em] px-2 text-center text-[13px] leading-snug text-white/80">
-                          {luistert ? (tussentekst ? `“${tussentekst}”` : "Ik luister… zeg het hardop.") : "Tik op de microfoon en spreek je antwoord in."}
+                          {luistert ? (tussentekst ? `“${tussentekst}”` : "Ik luister… zeg het hardop.") : spraakMelding ? "" : "Tik op de microfoon en spreek je antwoord in."}
                         </div>
                         {!toonOpties && (
                           <button onClick={() => setToonOpties(true)} className="text-[12px] text-white/50 underline hover:text-white/80">

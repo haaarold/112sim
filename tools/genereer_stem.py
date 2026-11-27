@@ -4,8 +4,9 @@
 Kies een stemmotor met --motor:
 
   edge        Microsoft neurale stemmen, gratis en zonder sleutel (pip install edge-tts).
-              Stemmen: nl-NL-MaartenNeural (man, standaard), nl-NL-FennaNeural, nl-NL-ColetteNeural (vrouw).
-                python3 tools/genereer_stem.py --motor edge --stem nl-NL-MaartenNeural
+              Stemmen: nl-NL-MaartenNeural (man), nl-NL-FennaNeural, nl-NL-ColetteNeural (vrouw).
+              Standaard: 112-centralist Fenna, MKA-centralist Maarten.
+                python3 tools/genereer_stem.py --motor edge --stem nl-NL-MaartenNeural --stem-112 nl-NL-FennaNeural
 
   azure       Azure AI Speech, dezelfde stemmen als edge, officieel met sleutel.
               Omgevingsvariabelen: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION (bijv. westeurope).
@@ -29,12 +30,21 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 jsx = (root / "src" / "Simulator112.jsx").read_text(encoding="utf-8")
 
-zinnen = []
-zinnen += re.findall(r'^    tekst: "((?:[^"\\]|\\.)*)",$', jsx, re.M)       # vragen van de centralist
-zinnen += re.findall(r'reactie: "((?:[^"\\]|\\.)*)"', jsx)                   # reacties op je antwoord
-zinnen += re.findall(r'^const SLOT = "((?:[^"\\]|\\.)*)";', jsx, re.M)       # afsluiting
-zinnen += re.findall(r'^const HERHAAL = "((?:[^"\\]|\\.)*)";', jsx, re.M)    # niet verstaan
-zinnen = list(dict.fromkeys(zinnen))
+# Elke zin hoort bij een centralist: "112" (de eerste aanname) of de MKA (na het doorverbinden).
+# Zinnen van 112 krijgen in stem.json de sleutel "112|<tekst>", zodat beide centralisten een eigen stem hebben.
+zinnen = []  # (sleutel, tekst, wie)
+blokken = list(re.finditer(r'^    wie: "([^"]+)",$', jsx, re.M))
+einde_stappen = jsx.index("\n];", blokken[0].start())
+for i, b in enumerate(blokken):
+    stuk = jsx[b.end(): blokken[i + 1].start() if i + 1 < len(blokken) else einde_stappen]
+    wie = "112" if b.group(1) == "112" else "mka"
+    teksten = re.findall(r'^    tekst: "((?:[^"\\]|\\.)*)",$', stuk, re.M) + re.findall(r'reactie: "((?:[^"\\]|\\.)*)"', stuk)
+    for z in teksten:
+        zinnen.append((("112|" if wie == "112" else "") + z, z, wie))
+slot = re.findall(r'^const SLOT = "((?:[^"\\]|\\.)*)";', jsx, re.M)[0]
+herhaal = re.findall(r'^const HERHAAL = "((?:[^"\\]|\\.)*)";', jsx, re.M)[0]
+zinnen += [(slot, slot, "mka"), (herhaal, herhaal, "mka"), ("112|" + herhaal, herhaal, "112")]
+zinnen = list({k: (k, z, w) for k, z, w in zinnen}.values())
 
 # Uitspraak: zo zegt een centralist het hardop.
 UITSPRAAK = [
@@ -123,23 +133,27 @@ def met_piper(tekst, stem, snelheid):
 
 MOTOREN = {"edge": met_edge, "azure": met_azure, "google": met_google, "elevenlabs": met_elevenlabs, "piper": met_piper}
 STANDAARD_STEM = {"edge": "nl-NL-MaartenNeural", "azure": "nl-NL-MaartenNeural", "google": "nl-NL-Chirp3-HD-Charon"}
+STANDAARD_STEM_112 = {"edge": "nl-NL-FennaNeural", "azure": "nl-NL-FennaNeural", "google": "nl-NL-Chirp3-HD-Aoede"}
 
 ap = argparse.ArgumentParser(description="Neem de zinnen van de centralist op.")
 ap.add_argument("--motor", choices=MOTOREN, default="edge")
-ap.add_argument("--stem", help="naam of id van de stem (zie boven)")
+ap.add_argument("--stem", help="stem van de MKA-centralist (naam of id, zie boven)")
+ap.add_argument("--stem-112", help="stem van de 112-centralist (standaard: --stem-112 uit STANDAARD_STEM_112, anders dezelfde als --stem)")
 ap.add_argument("--snelheid", default="+0%", help="spreektempo, bijv. +5%% of -5%% (edge, azure, google)")
 args = ap.parse_args()
 stem = args.stem or STANDAARD_STEM.get(args.motor)
 if not stem:
     sys.exit(f"Geef --stem op voor motor {args.motor}.")
+stem_112 = args.stem_112 or STANDAARD_STEM_112.get(args.motor) or stem
+stemmen = {"mka": stem, "112": stem_112}
 
 opnames = {}
-for i, z in enumerate(zinnen, 1):
-    data = MOTOREN[args.motor](uitgesproken(z), stem, args.snelheid)
+for i, (sleutel, z, wie) in enumerate(zinnen, 1):
+    data = MOTOREN[args.motor](uitgesproken(z), stemmen[wie], args.snelheid)
     if not data:
         sys.exit(f"Geen audio ontvangen voor: {z}")
-    opnames[z] = data
-    print(f"[{i}/{len(zinnen)}] {z[:60]}")
+    opnames[sleutel] = data
+    print(f"[{i}/{len(zinnen)}] {wie}: {z[:60]}")
 
 # Pas als alles gelukt is, de oude opnames vervangen.
 uit = root / "audio"
@@ -152,6 +166,6 @@ for z, data in opnames.items():
     (uit / naam).write_bytes(data)
     manifest[z] = "audio/" + naam
 (root / "src" / "stem.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-(root / "src" / "stem-info.txt").write_text(f"{args.motor} {stem} {args.snelheid}\n", encoding="utf-8")
-print(f"{len(manifest)} zinnen opgenomen met {args.motor} / {stem}")
+(root / "src" / "stem-info.txt").write_text(f"{args.motor} 112={stem_112} MKA={stem} {args.snelheid}\n", encoding="utf-8")
+print(f"{len(manifest)} zinnen opgenomen met {args.motor}: 112={stem_112}, MKA={stem}")
 subprocess.run([sys.executable, str(root / "build.py")], check=True)
